@@ -21,16 +21,18 @@
 ---   user_agent  String
 ---   insecure    Bool, default false -- skip TLS peer/host verification
 ---               (self-signed test servers only)
---- returns { status: Int, headers: {...}, body: String, body_bytes: Bytes }
---- and raises on transport failure (CURLE_*).
+--- returns `Result<Response, FetchError>` (P-014): transport failure
+--- (CURLE_* from `curl_easy_perform`) is an expected error and comes
+--- back as `err({ code: CURLcode, message: String })`; setup/contract
+--- violations (bad init shape, setopt failures, tmpfile/fileno
+--- failures) still `error.raise` — those are defects, not transport.
 
 from "curl/curl" import * as curlm
 from "libc/stdio" import * as stdiom
 from "libc/unistd" import * as unistdm
 from "str" import * as strm
 from "bytes" import * as bytesm
-
-is_err := (r) ~> match r { err(_): true, _: false }
+from "result" import { ok, err, is_err }
 
 val_of := (r) ~> r.value
 
@@ -209,7 +211,8 @@ build_request := (url, init) ~> do {
 
 --- after perform (sync) or curl_perform completion (async, `rc` =
 --- CURLcode): read status, drain both tmpfiles, release every resource,
---- then raise on transport error or return the response record.
+--- then return `ok(response)` or `err({code, message})` on transport
+--- failure (P-014 — transport failure is expected, not a defect).
 finish_request := (r, rc) ~> do {
   status := if rc == curlm.CURLE_OK {
     do {
@@ -228,11 +231,11 @@ finish_request := (r, rc) ~> do {
   _ := if r.slist != 0 { curlm.curl_slist_free_all(r.slist) } else { null }
   _ := curlm.curl_easy_cleanup(r.easy)
   if rc != curlm.CURLE_OK {
-    error.raise("fetch-c: curl_easy_perform: " +
-      val_of(curlm.curl_easy_strerror(rc)))
+    err({ code: rc,
+      message: "curl_easy_perform: " + val_of(curlm.curl_easy_strerror(rc)) })
   } else {
-    { status: status, headers: parse_headers(hdrraw),
-      body: bytesm.utf8_decode(body), body_bytes: body }
+    ok({ status: status, headers: parse_headers(hdrraw),
+      body: bytesm.utf8_decode(body), body_bytes: body })
   }
 }
 

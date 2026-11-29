@@ -4,6 +4,7 @@
 from "./fetch-c" import { fetch, fetch_task }
 from "concurrent-epoll" import { run }
 from "libc/stdlib" import { system }
+from "result" import { unwrap }
 
 
 -- res_tag -- the `tag.tag_of` replacement for `ok`/`err` results
@@ -50,27 +51,27 @@ base_init := { timeout_ms: 15000 }
 
 test_get := assert do {
   _ := start_server(null)
-  r := fetch("http://127.0.0.1:18347/", base_init)
+  r := unwrap(fetch("http://127.0.0.1:18347/", base_init))
   r.status
 } := 200
 
 test_get_body := assert do {
   _ := wait_ready(null)
-  r := fetch("http://127.0.0.1:18347/", base_init)
+  r := unwrap(fetch("http://127.0.0.1:18347/", base_init))
   r.body
 } := "{\"hello\":\"handl\"}"
 
 test_get_headers := assert do {
   _ := wait_ready(null)
-  r := fetch("http://127.0.0.1:18347/", base_init)
+  r := unwrap(fetch("http://127.0.0.1:18347/", base_init))
   hash_map.get_or(r.headers, "x-test", "missing")
 } := "yes"
 
 test_post_echo := assert do {
   _ := wait_ready(null)
-  r := fetch("http://127.0.0.1:18347/echo",
+  r := unwrap(fetch("http://127.0.0.1:18347/echo",
     { method: "POST", body: "hndl", headers: { "Content-Type": "text/plain" },
-      timeout_ms: 15000 })
+      timeout_ms: 15000 }))
   r.body
 } := "{\"echo\":\"hndl\"}"
 
@@ -98,7 +99,7 @@ fetch_pair := (s) ~> match s.phase {
     call: { name: "await", task: s.t2 },
     state: { phase: "e", r1: s.result }
   },
-  "e": { out: s.result.body + "|" + s.r1.body }
+  "e": { out: unwrap(s.result).body + "|" + unwrap(s.r1).body }
 }
 
 test_fetch_async := assert do {
@@ -108,6 +109,18 @@ test_fetch_async := assert do {
 } := "{\"echo\":\"async\"}|{\"hello\":\"handl\"}"
 
 test_done := assert do {
-  r := fetch("http://127.0.0.1:18347/done", base_init)
+  r := unwrap(fetch("http://127.0.0.1:18347/done", base_init))
   r.status
 } := 200
+
+--- P-014: transport failure is an expected error — `err`, not a raise.
+--- Port 1 (tcpmux) refuses immediately on any sane host.
+test_transport_err := assert do {
+  r := fetch("http://127.0.0.1:1/", { timeout_ms: 5000 })
+  is_err(r)
+} := true
+
+test_transport_err_payload := assert do {
+  r := fetch("http://127.0.0.1:1/", { timeout_ms: 5000 })
+  match r { err(e): e.code > 0, _: false }
+} := true

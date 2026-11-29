@@ -18,6 +18,9 @@ plus `fetch_task`, a step-arrow for `concurrent-epoll`.
 
 - Implements the `lib-fetch` contract over `lib-curl`'s generated FFI
   bindings — no Rust crate, pure `.hnl` over `ffi.call`.
+- `fetch`/`fetch_task` return `Result<Response, {code,message}>` (P-014):
+  transport failure (`CURLE_*`) is `err`; setup/contract violations
+  still `error.raise`.
 - `fetch_task` exposes the async shape for the concurrent scheduler.
 
 ## Verification
